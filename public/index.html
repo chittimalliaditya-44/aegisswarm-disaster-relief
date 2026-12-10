@@ -1,0 +1,150 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>AegisSwarm</title>
+<meta name="claude:search" content="AegisSwarm is a dark mission-control dashboard that simulates a swarm of AI agents coordinating disaster relief logistics. Switch between flood, cyclone and earthquake scenarios, watch agents hand off decisions, click vehicles, depots and hazard zones on a live SVG map, trigger roadblocks to force reroutes, and dispatch relief batches. Also known as a crisis operations center, emergency supply chain simulator or logistics command console.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+
+<a class="skip" href="#map-panel">Skip to crisis map</a>
+<div class="app">
+  <header class="cmd">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5 12.5 12 15 7-2.5 12-7.5 12-15V7z" class="lg-shield"/><path d="M10 17l4 4 8-9" class="lg-tick"/></svg>
+      <h1><span class="bn">AegisSwarm</span> <span class="sl">//</span> <span class="bs">Disaster Relief Logistics</span></h1>
+    </div>
+    <div class="field">
+      <label for="scenario">Weather location &amp; scenario</label>
+      <select id="scenario">
+        <option value="flood">Coastal Flood · Cuttack, Odisha</option>
+        <option value="cyclone">Cyclone / Severe Storm · Visakhapatnam</option>
+        <option value="quake">Earthquake Zone · Kathmandu Valley</option>
+      </select>
+    </div>
+    <div class="sev" id="sev"></div>
+    <div class="tele" id="tele" aria-label="Scenario telemetry"></div>
+    <div class="hd-end">
+      <div class="clock" id="clock"></div>
+      <button type="button" class="btn primary" id="btn-order">Simulate New Emergency Order</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-intro" aria-labelledby="overview-title">
+      <div><span class="page-kicker">AEGIS SWARM <i></i> RESPONSE SIMULATION</span><h2 id="overview-title">Operations overview</h2><p>Live forecast and street basemap. Incident telemetry, hazards, stock, fleet and orders are simulated.</p><p class="demo-status" id="demo-status" role="status" aria-live="polite">Guided demo resets the selected scenario, verifies a priority order, then pauses for operator approval.</p></div>
+      <div class="intro-actions"><div class="mode-legend"><span><i class="mode-live"></i>Live forecast</span><span><i class="mode-live"></i>OpenStreetMap</span><span><i class="mode-demo"></i>Simulated response</span></div><button type="button" class="btn primary" id="btn-guided-demo">Run guided demo</button></div>
+    </section>
+    <section class="overview" aria-label="Scenario summary">
+      <article class="overview-card"><span class="overview-label">OPEN RELIEF ORDERS</span><strong id="ov-orders">—</strong><small>Still in the response queue</small></article>
+      <article class="overview-card"><span class="overview-label">UNITS IN TRANSIT</span><strong id="ov-fleet">—</strong><small>Vehicles moving in simulation</small></article>
+      <article class="overview-card"><span class="overview-label">ACTIVE HAZARDS</span><strong id="ov-hazards">—</strong><small>Scenario hazard zones</small></article>
+      <article class="overview-card"><span class="overview-label">DELIVERIES COMPLETED</span><strong id="ov-delivered">—</strong><small>Simulated delivery count</small></article>
+    </section>
+
+  <section class="controls" aria-label="Simulation controls">
+    <div class="cg"><span class="cg-t">Test conditions</span>
+      <button type="button" class="btn warn" id="btn-weather">Add weather hazard</button>
+      <button type="button" class="btn warn" id="btn-block">Add road closure</button>
+      <button type="button" class="btn" id="btn-clear">Clear test hazards</button>
+    </div>
+    <div class="cg"><span class="cg-t">Dispatch</span>
+      <button type="button" class="btn go" id="btn-batch">Dispatch ready orders <span class="count" id="batch-n">0</span></button>
+      <label class="chk"><input type="checkbox" id="auto-p1"> Auto-dispatch verified critical orders</label>
+    </div>
+    <div class="cg"><span class="cg-t">Demo controls</span>
+      <button type="button" class="btn" id="btn-pause" aria-pressed="false">Pause</button>
+      <label class="sel-l" for="speed">Speed</label>
+      <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      <button type="button" class="btn" id="btn-reset">Reset scenario</button>
+    </div>
+  </section>
+
+    <div class="top">
+      <details class="secondary-panel" id="agents-details"><summary>Response agents &amp; decision log <span>5 agents · simulated coordination</span></summary>
+      <section class="panel swarm" id="swarm-panel" aria-labelledby="h-swarm">
+        <div class="ph"><div><h2 id="h-swarm">Response agents <span class="demo-tag">DEMO</span></h2><p class="panel-explainer">Agents coordinate the simulated orders below. Select an agent to filter its decision log.</p></div><span class="sub" id="swarm-sub"></span></div>
+        <svg id="net" viewBox="0 0 380 214" role="img" aria-label="Agent collaboration network. Details are listed below."></svg>
+        <ul class="agents" id="agents"></ul>
+        <div class="ph sm"><h3 id="h-log">Agent decision log</h3><span class="sub" id="log-filter"></span></div>
+        <ol class="log" id="log" role="log" aria-labelledby="h-log" aria-live="off"></ol>
+      </section>
+      </details>
+
+      <section class="panel mapp" id="map-panel" aria-labelledby="h-map">
+        <div class="ph"><div><h2 id="h-map">Crisis &amp; route map <span class="map-sim-chip">OPENSTREETMAP · SIMULATED ASSETS</span></h2><p class="panel-explainer">Real street basemap. Demo hubs, hazards, routes, and vehicle positions are simulated; select any marker for details.</p></div>
+          <div class="zoom" role="group" aria-label="Map zoom">
+            <button type="button" class="btn sm" id="z-out" aria-label="Zoom out">−</button>
+            <button type="button" class="btn sm" id="z-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn sm" id="z-reset">Reset view</button>
+          </div>
+        </div>
+        <section class="forecast panel" id="forecast" aria-labelledby="forecast-heading" aria-live="polite">
+          <div class="forecast-head"><div><span class="fc-kicker">LIVE WEATHER · OPEN-METEO</span><h3 id="forecast-heading">3-day forecast</h3><span id="forecast-location" class="fc-location">Loading location…</span></div><div class="fc-controls"><span id="forecast-state" class="fc-state">CONNECTING</span><button type="button" class="btn sm" id="forecast-refresh">Refresh forecast</button></div></div>
+          <div class="forecast-current" id="forecast-current"><span class="fc-muted">Requesting the current forecast…</span></div>
+          <div class="forecast-days" id="forecast-days"></div>
+          <div class="forecast-foot" id="forecast-foot"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · CC BY 4.0 · Numerical weather guidance, not an official warning. Coordinates follow the selected scenario.</div>
+        </section>
+        <div class="mapwrap"><div id="map" role="region" aria-label="Interactive OpenStreetMap basemap with simulated hubs, hazards, routes, and vehicles. Use the quick select list below the map for keyboard access to every object."></div></div>
+        <ul class="legend" aria-label="Map legend">
+          <li><i class="lg safe"></i>Planned safe route</li>
+          <li><i class="lg reroute"></i>Detour around hazard</li>
+          <li><i class="lg primary"></i>Blocked route</li>
+          <li><i class="lg hz"></i>Hazard zone</li>
+          <li><i class="lg hub"></i>Supply hub</li>
+          <li><i class="lg drop"></i>Drop zone</li>
+          <li><i class="lg veh"></i>Truck / drone</li>
+        </ul>
+        <div class="quick" id="quick" aria-label="Quick select map objects"></div>
+        <div class="detail" id="detail" aria-label="Selection details"></div>
+      </section>
+    </div>
+
+    <div class="bottom">
+      <section class="panel" id="orders-panel" aria-labelledby="h-ord">
+        <div class="ph"><div><h2 id="h-ord">Relief order queue <span class="demo-tag">SIMULATED</span></h2><p class="panel-explainer">Demo requests move through matching, route checks, dispatch, and delivery.</p></div>
+          <div class="seg" role="group" aria-label="Order filter">
+            <button type="button" class="seg-b" data-f="active" aria-pressed="true">Active</button>
+            <button type="button" class="seg-b" data-f="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div class="tw"><table class="tbl" id="ord-tbl">
+          <caption class="sr">Active and incoming relief orders</caption>
+          <thead><tr><th scope="col">Order</th><th scope="col">Priority</th><th scope="col">Destination</th><th scope="col">Supplies</th><th scope="col">Vehicle</th><th scope="col" class="r">ETA</th><th scope="col">Status</th></tr></thead>
+          <tbody id="ord-body"></tbody>
+        </table></div>
+      </section>
+
+      <details class="secondary-panel" id="inventory-details"><summary>Supply inventory <span>Stock by depot · simulated</span></summary>
+      <section class="panel" id="inv-panel" aria-labelledby="h-inv">
+        <div class="ph"><div><h2 id="h-inv">Supply inventory <span class="demo-tag">SIMULATED</span></h2><p class="panel-explainer">Example stock by depot. Counts change as simulated orders reserve supplies.</p></div></div>
+        <div class="sums" id="inv-sums"></div>
+        <div class="filters">
+          <div class="f"><label for="inv-q">Search</label><input type="search" id="inv-q" placeholder="Supply or depot" autocomplete="off"></div>
+          <div class="f"><label for="inv-cat">Supply</label><select id="inv-cat"></select></div>
+          <div class="f"><label for="inv-hub">Depot</label><select id="inv-hub"></select></div>
+          <label class="chk"><input type="checkbox" id="inv-low"> Low stock only</label>
+        </div>
+        <div class="tw"><table class="tbl" id="inv-tbl">
+          <caption class="sr">Supply inventory by depot</caption>
+          <thead><tr><th scope="col">Supply</th><th scope="col">Depot</th><th scope="col" class="r">On hand</th><th scope="col" class="r">Reserved</th><th scope="col">Available</th><th scope="col">Status</th><th scope="col">Reservation</th></tr></thead>
+          <tbody id="inv-body"></tbody>
+        </table></div>
+        <p class="empty" id="inv-empty" hidden>No stock matches these filters.</p>
+      </section>
+      </details>
+    </div>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="js/map.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/weather.js"></script>
+<script src="js/main.js"></script>
+
+</body></html>
